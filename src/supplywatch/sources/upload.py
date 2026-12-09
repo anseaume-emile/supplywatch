@@ -42,7 +42,7 @@ def _col_role(h: str):
     m = re.match(r"(manufacturer part number|manufacturer part|mpn|mfr part number|mfr\.? ?pn)\s*(\d*)$", k)
     if m:
         return ("mpn", int(m.group(2) or 1))
-    m = re.match(r"(manufacturer|mfr|manufacturer name)\s*(\d*)$", k)
+    m = re.match(r"(manufacturer|mfr|manufacturer name)\s*#?\s*(\d*)$", k)
     if m:
         return ("mfr", int(m.group(2) or 1))
     if k in ("designator", "designators", "reference", "refdes"):
@@ -69,6 +69,12 @@ def _col_role(h: str):
     return (None, 0)
 
 
+def _sourced_part_number(h: str) -> int | None:
+    k = re.sub(r"\s+", " ", h.strip().lower())
+    m = re.fullmatch(r"(?:part number|order code)(?:\s*#?\s*(\d+))?", k)
+    return int(m.group(1) or 1) if m else None
+
+
 def parse_csv(raw: bytes) -> list[dict]:
     text = _decode(raw)
     sample = text[:4000]
@@ -81,6 +87,12 @@ def parse_csv(raw: bytes) -> list[dict]:
     if hi is None:
         raise ValueError("No 'Designator' column found. Export the BOM from Altium with a Designator column.")
     roles = [_col_role(c) for c in rows[hi]]
+    if any(role == "mfr" for role, _ in roles):
+        explicit_mpns = {n for role, n in roles if role == "mpn"}
+        roles = [
+            ("mpn", pn) if (pn := _sourced_part_number(c)) is not None and pn not in explicit_mpns else role
+            for c, role in zip(rows[hi], roles, strict=True)
+        ]
     comp_cols = sorted([(r[1], i) for i, r in enumerate(roles) if r[0] == "comp"])
     lines = []
     for r in rows[hi + 1 :]:

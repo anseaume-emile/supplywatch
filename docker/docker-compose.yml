@@ -1,7 +1,7 @@
 # Supply Watch, no login. Keep it on the internal network / VPN only.
 # Served over HTTPS by Caddy on ports 443 (and 80, which redirects). Plain HTTP on 8080 is only open to this machine.
 # Run from the application root with the Makefile (make supplywatch-docker-up), or:
-#   docker compose --env-file .env -f docker/docker-compose.yml up -d
+#   docker compose -p supplywatch --env-file .env -f docker/docker-compose.yml up -d
 # Relative paths below are relative to this docker/ folder.
 services:
   supplywatch:
