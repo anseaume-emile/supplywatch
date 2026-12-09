@@ -462,6 +462,22 @@ def test_upload_formats(env):
     assert ln["component"] == "CMP-009-00014-1" and ln["designators"] == ["R10", "R11"]
     assert [c["mpn"] for c in ln["part_choices"]] == ["RMCF0402FT10K0", "RC0402FR-0710KL"]
 
+    distributor = (
+        "Line,Name,Description,Designator,Part Number,Price,Qty,Manufacturer,Manufacturer #2,Part Number #2\n"
+        '1,100nF 0402,Multilayer capacitor,"C1, C2",CGA2B3X7R1H104K050BB,,2,TDK,Murata,GRM155R71H104KE14D\n'
+    )
+    ln = parse_csv(distributor.encode())[0]
+    assert [c["mpn"] for c in ln["part_choices"]] == ["CGA2B3X7R1H104K050BB", "GRM155R71H104KE14D"]
+    assert [c["mfr"] for c in ln["part_choices"]] == ["TDK", "Murata"]
+
+    order_codes = (
+        "Quantity,Designator,Description,Manufacturer #1,Order Code #1,Manufacturer #2,Order Code #2\n"
+        '4,"C6, C7, C24, C25",Multilayer capacitor,KYOCERA AVX,12105C106K4Z2A,TDK,CNA6P1X7R1H106K250AE\n'
+    )
+    ln = parse_csv(order_codes.encode())[0]
+    assert [c["mpn"] for c in ln["part_choices"]] == ["12105C106K4Z2A", "CNA6P1X7R1H106K250AE"]
+    assert [c["mfr"] for c in ln["part_choices"]] == ["KYOCERA AVX", "TDK"]
+
 
 def test_strip_field():
     from supplywatch.sources.nexar import rejected_fields, strip_field

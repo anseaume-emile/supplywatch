@@ -4,7 +4,7 @@ APP := supplywatch
 IMAGE_NAME := cdds/supplywatch
 TAG ?= latest
 PUSH ?= false
-COMPOSE := docker compose --env-file .env -f docker/docker-compose.yml
+COMPOSE := docker compose -p supplywatch --env-file .env -f docker/docker-compose.yml
 
 .PHONY: build test integration-test lint \
 	$(APP)-install $(APP)-lock $(APP)-build $(APP)-test $(APP)-lint $(APP)-format $(APP)-typecheck \
