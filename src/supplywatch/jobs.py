@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import datetime as dt
 import logging
+import re
 import threading
 import traceback
 from collections.abc import Callable
@@ -16,6 +17,12 @@ from .countries import country_name
 from .db import CooOverride, Offer, Part, Project, Run, StockSnapshot, norm_mpn, utcnow
 from .sources import altium365, git_repos, nexar, nexar_supply, trustedparts
 from .sources.distributors import DigiKey, Farnell, Mouser
+from .sources.lcsc import LCSC
+from .sources.nxp_store import NXPStore
+from .sources.oemsecrets import OEMSecrets
+from .sources.st_store import STStore
+from .sources.ti_store import TIStore
+from .sources.tme import TME
 from .warehouses import stock_by_region
 
 log = logging.getLogger("supplywatch.jobs")
@@ -26,15 +33,44 @@ DIRECT_NAMES = {
     "digikey": ("digikey", "digi-key"),
     "mouser": ("mouser",),
     "farnell": ("farnell", "element14", "newark"),
+    "tme": ("tme", "transfer multisort"),
+    "lcsc": ("lcsc",),
+    "ti": ("texas instruments", "ti store"),
+    "st": ("stmicroelectronics", "st microelectronics", "st store", "st online store"),
+    "nxp": ("nxp", "nxp semiconductors", "nxp store"),
 }
-AGGREGATORS = ("trustedparts", "nexar")
+AGGREGATORS = ("trustedparts", "nexar", "oemsecrets")
 # Which source wins for each field (first with a value).
 PRIORITY = {
-    "lifecycle": ["digikey", "mouser", "farnell", "nexar", "trustedparts"],
-    "lead_days": ["digikey", "mouser", "farnell", "nexar", "trustedparts"],
-    "coo": ["farnell", "digikey", "mouser", "trustedparts", "nexar"],
-    "rohs": ["digikey", "mouser", "farnell", "nexar", "trustedparts"],
-    "reach": ["digikey", "mouser", "farnell", "nexar", "trustedparts"],
+    "lifecycle": [
+        "ti",
+        "st",
+        "nxp",
+        "digikey",
+        "mouser",
+        "farnell",
+        "tme",
+        "nexar",
+        "oemsecrets",
+        "trustedparts",
+        "lcsc",
+    ],
+    "lead_days": [
+        "ti",
+        "st",
+        "nxp",
+        "digikey",
+        "mouser",
+        "farnell",
+        "tme",
+        "nexar",
+        "oemsecrets",
+        "trustedparts",
+        "lcsc",
+    ],
+    "coo": ["farnell", "digikey", "mouser", "trustedparts", "nexar", "oemsecrets", "ti", "st", "nxp", "tme", "lcsc"],
+    "rohs": ["ti", "st", "nxp", "digikey", "mouser", "farnell", "tme", "nexar", "oemsecrets", "trustedparts", "lcsc"],
+    "reach": ["ti", "st", "nxp", "digikey", "mouser", "farnell", "tme", "nexar", "oemsecrets", "trustedparts", "lcsc"],
 }
 
 
@@ -144,7 +180,13 @@ SOURCES = [
     Source("digikey", "DigiKey", DigiKey.enabled, _digikey_many),
     Source("mouser", "Mouser", Mouser.enabled, _mouser_many),
     Source("farnell", "Farnell", Farnell.enabled, _farnell_many),
+    Source("tme", "TME", TME.enabled, lambda items, lines: TME().lookup_many(items, lines)),
     Source("nexar", "Octopart (Nexar)", lambda: config.settings.nexar_supply_enabled, nexar_supply.lookup),
+    Source("ti", "Texas Instruments", TIStore.enabled, lambda items, lines: TIStore().lookup_many(items, lines)),
+    Source("st", "STMicroelectronics", STStore.enabled, lambda items, lines: STStore().lookup_many(items, lines)),
+    Source("nxp", "NXP", NXPStore.enabled, lambda items, lines: NXPStore().lookup_many(items, lines)),
+    Source("oemsecrets", "OEMSecrets", OEMSecrets.enabled, lambda items, lines: OEMSecrets().lookup_many(items, lines)),
+    Source("lcsc", "LCSC (web)", LCSC.enabled, lambda items, lines: LCSC().lookup_many(items, lines)),
 ]
 
 
@@ -197,15 +239,23 @@ def _merge(part: Part, source: str, info: dict | None, now: dt.datetime):
 
 def _dedupe(part: Part):
     for src, names in DIRECT_NAMES.items():
-        if any(o.source == src for o in part.offers):
+        # An unavailable manufacturer page is still a sourcing route, but must
+        # not replace an aggregator's verified listing and inventory.
+        if any(o.source == src and (src != "ti" or o.stock is not None or o.prices) for o in part.offers):
             part.offers = [
                 o
                 for o in part.offers
                 if not (o.source in AGGREGATORS and any(n in (o.seller or "").lower() for n in names))
             ]
-    # the two aggregators overlap too: keep TrustedParts' copy of a distributor if both list it
-    tp = {(o.seller or "").lower() for o in part.offers if o.source == "trustedparts"}
-    part.offers = [o for o in part.offers if not (o.source == "nexar" and (o.seller or "").lower() in tp)]
+
+    # Aggregators overlap too: keep TrustedParts first, then Nexar, then OEMSecrets.
+    def seller_key(v):
+        return re.sub(r"[^a-z0-9]+", "", (v or "").lower())
+
+    tp = {seller_key(o.seller) for o in part.offers if o.source == "trustedparts"}
+    part.offers = [o for o in part.offers if not (o.source in ("nexar", "oemsecrets") and seller_key(o.seller) in tp)]
+    nx = {seller_key(o.seller) for o in part.offers if o.source == "nexar"}
+    part.offers = [o for o in part.offers if not (o.source == "oemsecrets" and seller_key(o.seller) in nx)]
 
 
 def _aggregate(part: Part, infos: dict[str, dict | None], override: CooOverride | None):
@@ -234,7 +284,7 @@ def _aggregate(part: Part, infos: dict[str, dict | None], override: CooOverride 
             part.lead_days, part.lead_source = leads[0][0], f"{leads[0][1]} offer"
     if override:
         part.coo, part.coo_source = override.coo, "manual"
-    stocks = [o.stock for o in part.offers if o.stock is not None and o.authorized is not False]
+    stocks = [o.stock for o in part.offers if o.stock is not None and o.authorized is True]
     part.total_stock = sum(stocks) if stocks else (0 if part.offers else None)
 
 

@@ -66,6 +66,20 @@ class Settings:
     mouser_api_key: str = field(default_factory=lambda: _env("MOUSER_API_KEY"))
     farnell_api_key: str = field(default_factory=lambda: _env("FARNELL_API_KEY"))
     farnell_store: str = field(default_factory=lambda: _env("FARNELL_STORE", "ch.farnell.com"))
+    # TME API v2 (developers.tme.eu). Off unless both values are set.
+    tme_api_token: str = field(default_factory=lambda: _env("TME_API_TOKEN"))
+    tme_api_secret: str = field(default_factory=lambda: _env("TME_API_SECRET"))
+    tme_language: str = field(default_factory=lambda: _env("TME_LANGUAGE", "en"))
+    # LCSC's public website API is unofficial. Off by default; enable only if its terms allow your use.
+    lcsc_scrape_enabled: bool = field(default_factory=lambda: _bool("LCSC_SCRAPE_ENABLED", False))
+    # OEMSecrets meta-aggregator API. Off unless an API key is set.
+    oemsecrets_api_key: str = field(default_factory=lambda: _env("OEMSECRETS_API_KEY"))
+    # TI public web-store pages are unofficial. Off by default; enable only if TI terms allow your use.
+    ti_store_scrape_enabled: bool = field(default_factory=lambda: _bool("TI_STORE_SCRAPE_ENABLED", False))
+    # ST public eStore product pages are unofficial. Off by default; enable only if ST terms allow your use.
+    st_store_scrape_enabled: bool = field(default_factory=lambda: _bool("ST_STORE_SCRAPE_ENABLED", False))
+    # NXP public product/store pages are unofficial. Off by default; enable only if NXP terms allow your use.
+    nxp_store_scrape_enabled: bool = field(default_factory=lambda: _bool("NXP_STORE_SCRAPE_ENABLED", False))
 
     # --- optional: Nexar (Octopart data and/or Altium 365). Off unless credentials are set. ---
     nexar_client_id: str = field(default_factory=lambda: _env("NEXAR_CLIENT_ID"))

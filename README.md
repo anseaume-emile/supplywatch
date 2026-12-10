@@ -5,9 +5,9 @@ A self-hosted procurement view of every component in the CDDS Altium projects: s
 It uses no paid services:
 
 * **BOMs** come straight from the Altium project files in your git repositories: `.PrjPcb`, `.SchDoc` and `.BomDoc` are parsed on the server. You need no Altium licence and no Altium 365.
-* **Supply data** comes from free distributor APIs: **TrustedParts** (ECIA's feed of authorised distributors), **DigiKey**, **Mouser** and **Farnell**.
+* **Supply data** comes from distributor APIs: **TrustedParts** (ECIA's feed of authorised distributors), **DigiKey**, **Mouser**, **Farnell**, optionally **TME**, and optionally the **OEMSecrets** distributor meta-search API.
 
-Octopart (Nexar) and Altium 365 can be switched on later; see [Optional: Nexar](#optional-nexar).
+Octopart (Nexar), Altium 365, manufacturer web stores (TI, ST and NXP) and an opt-in LCSC web lookup can be switched on later; see [Optional: Nexar](#optional-nexar), [Optional: manufacturer web stores](#optional-manufacturer-web-stores) and [Optional: LCSC web lookup](#optional-lcsc-web-lookup).
 
 **Owner:** Emile Anseaume (hardware / procurement tooling).
 
@@ -57,16 +57,19 @@ Syncs pull the repositories every 30 minutes in working hours (`BOM_SYNC_CRON`).
 
 ## Where each field comes from
 
-| Field | TrustedParts | DigiKey | Mouser | Farnell | Manual |
-|---|---|---|---|---|---|
-| Stock per distributor | ✔ many authorised distributors | ✔ | ✔ + on order | ✔ | |
-| Prices, MOQ | ✔ | ✔ | ✔ | ✔ | |
-| Lead time | ✔ (field name found at runtime) | ✔ 1st choice | ✔ | ✔ | |
-| Lifecycle | if listed | ✔ | ✔ | ✔ | |
-| HTS / ECCN | | ✔ | ✔ | | |
-| Country of origin | | if present | if present | ✔ **`countryOfOrigin`** | ✔ wins |
+| Field | TrustedParts | DigiKey | Mouser | Farnell | TME | OEMSecrets | TI / ST / NXP direct | LCSC web | Manual |
+|---|---|---|---|---|---|---|---|---|---|
+| Stock per distributor | ✔ many authorised distributors | ✔ | ✔ + on order | ✔ | ✔ | ✔ many distributors | ✔ direct-store availability | ✔ | |
+| Prices, MOQ | ✔ | ✔ | ✔ | ✔ | ✔ prices | ✔ | ✔ prices | ✔ | |
+| Lead time | ✔ (field name found at runtime) | ✔ 1st choice | ✔ | ✔ | | if supplied | | | |
+| Lifecycle | if listed | ✔ | ✔ | ✔ | ✔ basic status | if supplied | TI only | ✔ basic status | |
+| HTS / ECCN | | ✔ | ✔ | | | | | ✔ ECCN | |
+| Country of origin | | if present | if present | ✔ **`countryOfOrigin`** | | if supplied | | | ✔ wins |
 
-* DigiKey, Mouser and Farnell data replaces those distributors' listings inside TrustedParts, so stock is not counted twice.
+* DigiKey, Mouser, Farnell, TME, TI, ST, NXP and LCSC data replaces those sellers' listings inside TrustedParts/Octopart/OEMSecrets, so stock is not counted twice. TrustedParts wins over Nexar, and Nexar over OEMSecrets, for duplicate seller listings.
+* TI, ST and NXP direct offers are manufacturer-authorised. Their public pages expose in/out-of-stock state and prices; exact manufacturer inventory quantities are not scraped or inferred.
+* Supplier lists include out-of-stock sources. If the BOM identifies TI as the manufacturer but its store page returns 404, TI remains visible as a manufacturer sourcing route with availability unknown and no price, directing the user to log in to myTI to check availability. This does not establish a verified store listing or replace inventory reported by an aggregator.
+* LCSC is marked *authorisation unknown* because the public response does not say whether LCSC is franchised for that manufacturer.
 * Country codes are shown as country names.
 * Manual COO entries override API values and survive every refresh.
 
@@ -79,6 +82,8 @@ Syncs pull the repositories every 30 minutes in working hours (`BOM_SYNC_CRON`).
 | DigiKey | <https://developer.digikey.com>: organisation → production app with *Product Information v4* | `DIGIKEY_CLIENT_ID`, `DIGIKEY_CLIENT_SECRET` |
 | Mouser | <https://www.mouser.com/api-search/>: Search API key | `MOUSER_API_KEY` |
 | Farnell | <https://partner.element14.com>: register for the Product Search API | `FARNELL_API_KEY` |
+| TME (optional) | <https://developers.tme.eu>: create an application and API v2 token/secret | `TME_API_TOKEN`, `TME_API_SECRET` |
+| OEMSecrets (optional) | <https://www.oemsecrets.com/api>: request an API key; trial/free quota depends on the account | `OEMSECRETS_API_KEY` |
 
 Any subset works; more sources mean better coverage.
 
@@ -130,6 +135,8 @@ Projects outside git can be added from an Altium BOM export (CSV) on the Admin p
   * Mouser: 1,000 requests/day, 30/min
   * TrustedParts: 15,000 parts/day with real-time data
   * Farnell: about 2 requests/s
+  * OEMSecrets: trial keys documented at 10 requests/day; production limits depend on the account
+  * TME/LCSC/TI/ST/NXP: paced conservatively by the app; exact limits depend on the service/account
 * The app paces requests to stay under the per-minute limits.
 
 ## Operations
@@ -177,7 +184,17 @@ claude mcp add --transport http supplywatch https://<server>/mcp --header "Autho
 ## Optional: Nexar
 Octopart data and Altium 365 BOMs remain available and are off by default:
 * **Octopart data:** set `NEXAR_CLIENT_ID`/`SECRET` and `NEXAR_SUPPLY=true`. It is added as another source, with a monthly budget guard (`NEXAR_MONTHLY_PART_BUDGET`).
+* `NEXAR_AUTHORIZED_ONLY=false` also returns brokers and other non-authorised sellers. They are shown separately as non-trusted sources; their authorisation status is visible on every offer.
 * **Altium 365 BOMs:** set the Nexar credentials and sign in from the Admin page. Register `<BASE_URL>/admin/nexar/callback` as the redirect URI.
+
+## Optional: manufacturer web stores
+`TI_STORE_SCRAPE_ENABLED=true`, `ST_STORE_SCRAPE_ENABLED=true` and `NXP_STORE_SCRAPE_ENABLED=true` add the manufacturers' own public web-store product pages for TI, ST and NXP parts. These are deliberately opt-in because they are not official machine APIs. Check that the manufacturers' terms permit your use before enabling them. The connectors use predictable product pages rather than site search where search is robots-disallowed, identify themselves as SupplyWatch, pace requests conservatively, and do not bypass login or bot protection. Exact inventory quantities requiring a login or restricted system are not accessed; TI/ST/NXP direct stock therefore appears as in-stock/out-of-stock/back-order with a note rather than an exact quantity when the public page does not provide one.
+
+## Optional: OEMSecrets
+Set `OEMSECRETS_API_KEY` to add the OEMSecrets Part Search API. One lookup can return distributor rows beyond the direct APIs, including distributors such as Future, Avnet, TTI or Verical when available. OEMSecrets is treated as an aggregator: duplicate sellers already returned by a direct integration, TrustedParts or Nexar are removed so stock is not double-counted. A trial key is rate-limited, so enable it only after considering the daily quota against the number of active MPNs.
+
+## Optional: LCSC web lookup
+`LCSC_SCRAPE_ENABLED=true` adds LCSC through the public JSON endpoints used by its web shop. This is deliberately opt-in because it is not an officially supported API. Check that LCSC's terms permit your use before enabling it. The connector uses a clear SupplyWatch user agent, a little over one second between part lookups, and does not bypass bot protection; if LCSC refuses or rate-limits it, the run log shows the source error and the official API sources still complete.
 
 ## Development
 Python 3.12, [uv](https://docs.astral.sh/uv/) for dependencies, ruff for linting and formatting, ty for type checking. pre-commit runs ruff and ty on every commit.

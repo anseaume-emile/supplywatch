@@ -194,7 +194,7 @@ async function viewPart(key) {
   ${stockHistoryPanel()}
   <section class="panel"><h2>Suppliers and offers</h2>
   ${d.offers.length ? `
-    ${offerGroup("Trusted sources", "Authorised distributors of the manufacturer.", d.offers.filter(o => o.authorized === true), price)}
+    ${offerGroup("Trusted sources", "Manufacturers and their authorised distributors. Includes out-of-stock sources.", d.offers.filter(o => o.authorized === true), price)}
     ${offerGroup("Non-trusted sources", "Brokers and sellers that are not authorised, or whose authorisation is unknown. Their stock does not count towards authorised stock.", d.offers.filter(o => o.authorized !== true), price)}`
     : `<div class="empty">No offers yet. Run a supply refresh.</div>`}
   ${d.offers.some(o => o.source === "trustedparts") ? `<p class="muted small">Distributor data partly from <a href="https://www.trustedparts.com" target="_blank" rel="noopener">TrustedParts.com</a> (ECIA authorised distributors).</p>` : ""}</section>`;

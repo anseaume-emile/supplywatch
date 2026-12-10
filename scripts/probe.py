@@ -3,6 +3,7 @@
     python scripts/probe.py LM358DR GRM188R71H104KA93D            # all configured sources except Nexar
     python scripts/probe.py LM358DR --sources mouser,farnell
     python scripts/probe.py LM358DR --sources nexar               # counts against the Octopart plan
+    python scripts/probe.py LM358DR --sources oemsecrets          # counts against the OEMSecrets quota
 
 Reads credentials from .env (or the environment). Raw responses go to probe-out/<source>/NN.json, with API keys and
 tokens redacted; the parsed values (lead time, COO, lifecycle, stock) are printed. Nothing touches the app database.
@@ -22,7 +23,7 @@ import httpx
 
 ROOT = Path(__file__).resolve().parents[1]
 SECRET_PARAMS = re.compile(r"(apikey|api_key|callinfo\.apikey|client_secret|token)=[^&]*", re.I)
-TOKEN_URLS = ("oauth2/token", "connect/token")
+TOKEN_URLS = ("oauth2/token", "connect/token", "auth/token")
 
 
 def load_env(path: Path):
@@ -80,8 +81,8 @@ def main():
     ap.add_argument("mpns", nargs="+")
     ap.add_argument(
         "--sources",
-        default="digikey,mouser,farnell,trustedparts",
-        help="comma-separated: digikey, mouser, farnell, trustedparts, nexar",
+        default="digikey,mouser,farnell,trustedparts,tme,lcsc",
+        help="comma-separated: digikey, mouser, farnell, trustedparts, tme, lcsc, oemsecrets, ti, st, nxp, nexar",
     )
     ap.add_argument("--out", default=str(ROOT / "probe-out"))
     a = ap.parse_args()
@@ -93,11 +94,17 @@ def main():
     from supplywatch import config, db
     from supplywatch.sources import distributors as d
     from supplywatch.sources import nexar, nexar_supply, trustedparts
+    from supplywatch.sources.lcsc import LCSC
+    from supplywatch.sources.nxp_store import NXPStore
+    from supplywatch.sources.oemsecrets import OEMSecrets
+    from supplywatch.sources.st_store import STStore
+    from supplywatch.sources.ti_store import TIStore
+    from supplywatch.sources.tme import TME
 
     config.reload()
     db.init()
 
-    out = Path(a.out)
+    out = Path(a.out).resolve()
     items = [(m, "") for m in a.mpns]
     available = {
         "digikey": (d.DigiKey.enabled, lambda c: {db.norm_mpn(m): d.DigiKey(c).lookup(m) for m in a.mpns}, d.TIMEOUT),
@@ -107,6 +114,36 @@ def main():
             trustedparts.enabled,
             lambda c: trustedparts.lookup_many(items, [], client=c),
             trustedparts.TIMEOUT,
+        ),
+        "tme": (
+            TME.enabled,
+            lambda c: {db.norm_mpn(m): TME(c).lookup(m) for m in a.mpns},
+            d.TIMEOUT,
+        ),
+        "lcsc": (
+            LCSC.enabled,
+            lambda c: {db.norm_mpn(m): LCSC(c).lookup(m) for m in a.mpns},
+            d.TIMEOUT,
+        ),
+        "oemsecrets": (
+            OEMSecrets.enabled,
+            lambda c: {db.norm_mpn(m): OEMSecrets(c).lookup(m) for m in a.mpns},
+            d.TIMEOUT,
+        ),
+        "ti": (
+            TIStore.enabled,
+            lambda c: {db.norm_mpn(m): TIStore(c).lookup(m) for m in a.mpns},
+            d.TIMEOUT,
+        ),
+        "st": (
+            STStore.enabled,
+            lambda c: {db.norm_mpn(m): STStore(c).lookup(m) for m in a.mpns},
+            d.TIMEOUT,
+        ),
+        "nxp": (
+            NXPStore.enabled,
+            lambda c: {db.norm_mpn(m): NXPStore(c).lookup(m) for m in a.mpns},
+            d.TIMEOUT,
         ),
         "nexar": (
             lambda: bool(config.settings.supply_id),

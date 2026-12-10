@@ -28,6 +28,13 @@ def env(tmp_path, monkeypatch):
         "TRUSTEDPARTS_COMPANY_ID",
         "TRUSTEDPARTS_API_KEY",
         "FARNELL_API_KEY",
+        "TME_API_TOKEN",
+        "TME_API_SECRET",
+        "LCSC_SCRAPE_ENABLED",
+        "OEMSECRETS_API_KEY",
+        "TI_STORE_SCRAPE_ENABLED",
+        "ST_STORE_SCRAPE_ENABLED",
+        "NXP_STORE_SCRAPE_ENABLED",
         "GIT_TOKEN",
         "PROJECT_FILTER",
     ):
